@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laboratory Equipment Inventory System</title>
+<style>
+:root{--bg:#eef2f4;--panel:#fff;--ink:#14232b;--mute:#5b6b74;--line:#cfd9de;--brand:#0f4c5c;--brand2:#0b3541;--ok:#1b7a4b;--warn:#b26a00;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root{--bg:#0e171b;--panel:#16232a;--ink:#e6eef1;--mute:#93a5ad;--line:#2a3b44;--brand:#4fb3c9;--brand2:#7fd0e2;--ok:#4cc38a;--warn:#e0a03a;--bad:#ef7b73}}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Segoe UI",system-ui,Arial,sans-serif;background:var(--bg);color:var(--ink);padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+header{background:#0f4c5c;color:#fff;padding:18px 20px}
+header h1{margin:0;font-size:1.3rem;font-weight:600}
+header p{margin:4px 0 0;font-size:.85rem;opacity:.85}
+main{max-width:1100px;margin:0 auto;padding:16px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:14px}
+.stat{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--brand);padding:10px 12px;border-radius:4px}
+.stat b{display:block;font-size:1.5rem}
+.stat span{font-size:.8rem;color:var(--mute)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+input,select,textarea,button{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:8px 10px}
+.bar input{flex:1;min-width:160px}
+button{cursor:pointer}
+button.pri{background:var(--brand);border-color:var(--brand);color:#fff}
+@media(prefers-color-scheme:dark){button.pri{color:#06232b}}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--brand);outline-offset:1px}
+.tw{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:4px}
+table{width:100%;border-collapse:collapse;font-size:.88rem;min-width:760px}
+th,td{padding:9px 10px;text-align:left;border-bottom:1px solid var(--line);vertical-align:middle}
+th{background:rgba(15,76,92,.08);font-weight:600}
+.tag{padding:2px 8px;border-radius:10px;font-size:.75rem;border:1px solid currentColor;white-space:nowrap}
+.Available{color:var(--ok)}.Issued{color:var(--warn)}.Maintenance{color:var(--bad)}
+td button{padding:4px 8px;font-size:.78rem;margin-right:3px}
+dialog{border:1px solid var(--line);border-radius:6px;padding:18px;width:min(460px,92vw);background:var(--panel);color:var(--ink)}
+dialog::backdrop{background:rgba(0,0,0,.5)}
+dialog h2{margin:0 0 10px;font-size:1.1rem}
+label{display:block;font-size:.8rem;color:var(--mute);margin-top:8px}
+dialog input,dialog select,dialog textarea{width:100%}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.act{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+.empty{padding:26px;text-align:center;color:var(--mute)}
+h3{margin:18px 0 6px;font-size:1rem}
+.log{background:var(--panel);border:1px solid var(--line);border-radius:4px;max-height:180px;overflow:auto;font-size:.82rem}
+.log div{padding:6px 10px;border-bottom:1px solid var(--line)}
+footer{text-align:center;color:var(--mute);font-size:.78rem;padding:16px}
+</style>
+</head>
+<body>
+<header>
+<h1>Laboratory Equipment Inventory System</h1>
+<p>Exercise 16 &middot; Track, issue, return and maintain laboratory equipment</p>
+</header>
+<main>
+<section class="stats" id="stats" aria-label="Summary"></section>
+<div class="bar">
+<input id="q" type="search" placeholder="Search by name, ID, location or category" aria-label="Search">
+<select id="fs" aria-label="Filter by status"><option value="">All statuses</option><option>Available</option><option>Issued</option><option>Maintenance</option></select>
+<button class="pri" id="add">Add equipment</button>
+<button id="exp">Export CSV</button>
+</div>
+<div class="tw"><table>
+<thead><tr><th>ID</th><th>Equipment</th><th>Category</th><th>Location</th><th>Qty</th><th>Status</th><th>Issued to</th><th>Actions</th></tr></thead>
+<tbody id="tb"></tbody>
+</table><div class="empty" id="empty" hidden>No equipment found. Select Add equipment to create the first record.</div></div>
+<h3>Activity log</h3>
+<div class="log" id="log"></div>
+</main>
+<footer>Data is stored in this browser (localStorage).</footer>
+
+<dialog id="dlg">
+<form method="dialog" id="f">
+<h2 id="dt">Add equipment</h2>
+<label>Equipment name<input id="n" required maxlength="60"></label>
+<div class="row">
+<label>Category<select id="c"><option>Glassware</option><option>Measuring</option><option>Optical</option><option>Electrical</option><option>Heating</option><option>Safety</option><option>Other</option></select></label>
+<label>Quantity<input id="qt" type="number" min="0" value="1" required></label>
+</div>
+<label>Location<input id="l" required maxlength="40" placeholder="e.g. Lab 2, Shelf B"></label>
+<label>Remarks<textarea id="r" rows="2" maxlength="120"></textarea></label>
+<div class="act"><button type="button" id="cn">Cancel</button><button class="pri" type="submit">Save</button></div>
+</form>
+</dialog>
+
+<script>
+(function(){
+var KEY="labInventory.v1",LOG="labInventory.log";
+var items=load(KEY,null),logs=load(LOG,[]),editId=null;
+if(!items){items=[
+{id:"EQ-001",name:"Digital Microscope",cat:"Optical",loc:"Lab 1, Bench A",qty:4,status:"Available",who:"",rem:""},
+{id:"EQ-002",name:"Digital Multimeter",cat:"Electrical",loc:"Lab 2, Shelf B",qty:10,status:"Issued",who:"Arun",rem:""},
+{id:"EQ-003",name:"Vernier Caliper",cat:"Measuring",loc:"Lab 3, Drawer 2",qty:15,status:"Available",who:"",rem:""},
+{id:"EQ-004",name:"Hot Air Oven",cat:"Heating",loc:"Lab 1, Corner",qty:1,status:"Maintenance",who:"",rem:"Thermostat repair"}];save();}
+function load(k,d){try{var v=JSON.parse(localStorage.getItem(k));return v||d}catch(e){return d}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(items));localStorage.setItem(LOG,JSON.stringify(logs))}catch(e){}}
+function $(i){return document.getElementById(i)}
+function esc(s){var d=document.createElement("div");d.textContent=s==null?"":s;return d.innerHTML}
+function note(m){logs.unshift(new Date().toLocaleString()+" - "+m);logs=logs.slice(0,50)}
+function nextId(){var m=0;items.forEach(function(i){m=Math.max(m,parseInt(i.id.slice(3),10)||0)});return "EQ-"+String(m+1).padStart(3,"0")}
+function render(){
+var q=$("q").value.toLowerCase(),fs=$("fs").value;
+var list=items.filter(function(i){return(!fs||i.status===fs)&&(!q||(i.name+i.id+i.loc+i.cat).toLowerCase().indexOf(q)>-1)});
+$("tb").innerHTML=list.map(function(i){
+var b=i.status==="Available"?'<button data-a="issue" data-i="'+i.id+'">Issue</button>':i.status==="Issued"?'<button data-a="return" data-i="'+i.id+'">Return</button>':"";
+var m=i.status==="Maintenance"?'<button data-a="fixed" data-i="'+i.id+'">Mark repaired</button>':(i.status==="Available"?'<button data-a="maint" data-i="'+i.id+'">Maintenance</button>':"");
+return"<tr><td>"+esc(i.id)+"</td><td>"+esc(i.name)+(i.rem?'<br><small style="color:var(--mute)">'+esc(i.rem)+"</small>":"")+"</td><td>"+esc(i.cat)+"</td><td>"+esc(i.loc)+"</td><td>"+i.qty+'</td><td><span class="tag '+i.status+'">'+i.status+"</span></td><td>"+esc(i.who||"-")+"</td><td>"+b+m+'<button data-a="edit" data-i="'+i.id+'">Edit</button><button data-a="del" data-i="'+i.id+'">Delete</button></td></tr>'}).join("");
+$("empty").hidden=list.length>0;
+var t=items.length,u=items.reduce(function(s,i){return s+i.qty},0);
+function c(s){return items.filter(function(i){return i.status===s}).length}
+$("stats").innerHTML=[["Equipment types",t],["Total units",u],["Available",c("Available")],["Issued",c("Issued")],["In maintenance",c("Maintenance")]].map(function(s){return'<div class="stat"><b>'+s[1]+"</b><span>"+s[0]+"</span></div>"}).join("");
+$("log").innerHTML=logs.length?logs.map(function(l){return"<div>"+esc(l)+"</div>"}).join(""):'<div>No activity yet.</div>';
+}
+function find(id){return items.filter(function(i){return i.id===id})[0]}
+$("tb").addEventListener("click",function(e){
+var a=e.target.getAttribute("data-a");if(!a)return;var it=find(e.target.getAttribute("data-i"));
+if(a==="issue"){var w=prompt("Issue "+it.name+" to (name or roll no.):");if(!w||!w.trim())return;it.status="Issued";it.who=w.trim();note(it.id+" issued to "+it.who)}
+else if(a==="return"){note(it.id+" returned by "+it.who);it.status="Available";it.who=""}
+else if(a==="maint"){it.status="Maintenance";note(it.id+" sent for maintenance")}
+else if(a==="fixed"){it.status="Available";note(it.id+" repaired and available")}
+else if(a==="del"){if(!confirm("Delete "+it.name+"?"))return;items=items.filter(function(x){return x!==it});note(it.id+" deleted")}
+else if(a==="edit"){editId=it.id;$("dt").textContent="Edit equipment";$("n").value=it.name;$("c").value=it.cat;$("qt").value=it.qty;$("l").value=it.loc;$("r").value=it.rem;$("dlg").showModal();return}
+save();render()});
+$("add").onclick=function(){editId=null;$("f").reset();$("dt").textContent="Add equipment";$("dlg").showModal()};
+$("cn").onclick=function(){$("dlg").close()};
+$("f").addEventListener("submit",function(){
+var d={name:$("n").value.trim(),cat:$("c").value,qty:Math.max(0,parseInt($("qt").value,10)||0),loc:$("l").value.trim(),rem:$("r").value.trim()};
+if(!d.name||!d.loc)return;
+if(editId){var it=find(editId);for(var k in d)it[k]=d[k];note(editId+" updated")}
+else{var id=nextId();items.push({id:id,name:d.name,cat:d.cat,qty:d.qty,loc:d.loc,rem:d.rem,status:"Available",who:""});note(id+" added")}
+save();render()});
+$("q").oninput=render;$("fs").onchange=render;
+$("exp").onclick=function(){
+var rows=[["ID","Name","Category","Location","Qty","Status","Issued to","Remarks"]].concat(items.map(function(i){return[i.id,i.name,i.cat,i.loc,i.qty,i.status,i.who,i.rem]}));
+var csv=rows.map(function(r){return r.map(function(v){return'"'+String(v==null?"":v).replace(/"/g,'""')+'"'}).join(",")}).join("\n");
+var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));a.download="lab_inventory.csv";document.body.appendChild(a);a.click();a.remove()};
+render();
+})();
+</script>
+</body>
+</html>
